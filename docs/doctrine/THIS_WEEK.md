@@ -29,6 +29,7 @@ This is not a status report. It is the working snapshot. Update when state chang
 
 - Doctrine layer landed and committed locally (`569082ca`). **Push to `origin/main` pending Chase confirmation.**
 - Autonomy layer (AUTONOMY_RULES + THIS_WEEK + OPEN_LOOPS) being built today, 2026-05-12.
+- Tier C drift archive pass complete 2026-05-12: 9 strategically-dangerous files relocated to `.claude/agents/archive/` + `docs/archive/marketing/` + `docs/archive/`. Removes the worst doctrine-contradiction vectors from active agent discovery.
 - Destination-events scoring session not yet scheduled with Tracy + Amy. Frame: `docs/destination-events-decision-frame-2026-05-12.md`.
 
 ### Uncommitted code

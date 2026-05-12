@@ -52,6 +52,7 @@ A loop closes one of three ways: **resolved** (move to `DECISIONS.md` if materia
 | `FAILED_IDEAS.md` (Chase suggested, deferred) | Chase | Not built yet. Held by Chase: "not this week, later." | Chase signals "now." |
 | Agent personas (Cos / Patch / Delta Dawn / Archivist / Scout) — formal specification | Chase | Deliberately not built. Should emerge through operational friction. | Multiple friction points where a specific persona would have helped; then specify. |
 | Continuous audit procedures (night-watch loops, scheduled doctrine compliance) | Chase | Deliberately not built. Same reason. | Real evidence that scheduled audits would catch drift current behavior misses. |
+| Agent-brief & pre-pivot canonical-doc drift sweep | Chase + Agent | **Tier C pass complete 2026-05-12** — 9 files relocated to `.claude/agents/archive/` and `docs/archive/marketing/` (plus one to `docs/archive/`), with READMEs noting pivot context. Zero broken inbound references. Tier B sweep (~20 files: pre-pivot canonical docs, PATCH_V* collapse, external-AI system prompts, BUSINESS_ARCHITECTURE/THE_THESIS/STORY_KIT/90_DAY_PLAN updates) still blocked by Week 1 Command List items 1–4. | Tier B sweep after Friday A/B/C lands. |
 
 ---
 
