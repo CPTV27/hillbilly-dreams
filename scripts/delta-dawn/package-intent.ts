@@ -18,13 +18,72 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, "..", "..");
 const PACKAGES_DIR = join(REPO_ROOT, "docs", "delta-dawn", "packages");
 
-type PackageType = "event" | "general";
+// ── Model configuration ─────────────────────────────────────────────
+// Conservative default — Sonnet, not Opus. One source of truth for what
+// `--llm` mode calls. Override per invocation with the env var:
+//   DELTA_DAWN_MODEL=claude-haiku-4-5-20251001   # ~5x cheaper
+//   DELTA_DAWN_MODEL=claude-opus-4-7             # heavier reasoning
+// Documented in `docs/delta-dawn/DELTA_DAWN_V0_README.md` §"Environment variables".
+// ────────────────────────────────────────────────────────────────────
+const DEFAULT_MODEL = "claude-sonnet-4-6";
+const ANTHROPIC_MODEL = process.env.DELTA_DAWN_MODEL || DEFAULT_MODEL;
+
+type PackageType = "event" | "partner-prep" | "general";
+
+interface PartnerPrepAgendaEnrichment {
+  item?: string;
+  decision_needed?: string;
+  context_to_bring?: string;
+  questions_to_ask?: string;
+  what_not_to_over_explain?: string;
+  likely_follow_up?: string;
+}
+
+interface PartnerPrepEnrichment {
+  call_objective?: string;
+  agenda_prep?: PartnerPrepAgendaEnrichment[];
+  sensitivity_additions?: string;
+  post_call_additions?: string;
+  llm_notes?: string;
+  human_review_required?: string;
+}
+
+interface GenericEnrichment {
+  llm_notes?: string;
+  human_review_required?: string;
+}
+
+function parseArgs(argv: string[]): { intent: string; useLLM: boolean } {
+  const useLLM = argv.includes("--llm");
+  const filtered = argv.filter((a) => a !== "--llm");
+  return { intent: filtered.join(" ").trim(), useLLM };
+}
 
 function classify(intent: string): PackageType {
   const text = intent.toLowerCase();
+
   const eventPattern =
     /\b(announce|announcement|show|event|gig|concert|booking|trial show|performance|headline|opener)\b/;
-  return eventPattern.test(text) ? "event" : "general";
+  if (eventPattern.test(text)) return "event";
+
+  const partnerPrepPattern =
+    /\b(tracy|amy|partner|call|agenda|clarification|llc|legal entity|stabilization|envelope|budget|approval)\b/i;
+  if (partnerPrepPattern.test(text)) return "partner-prep";
+
+  return "general";
+}
+
+function detectAgenda(intent: string): string[] {
+  const colonMatch = intent.match(/:\s*(.+?)(?:[.!?]|$)/);
+  if (!colonMatch) return [];
+
+  const segment = colonMatch[1];
+  return segment
+    .split(/[,;]|\s+and\s+|\s+&\s+/i)
+    .map((p) => p.trim())
+    .map((p) => p.replace(/^(?:a|an|the)\s+/i, ""))
+    .map((p) => p.replace(/[.!?]+$/, ""))
+    .filter((p) => p.length >= 3);
 }
 
 function scanDoctrine(intent: string): string[] {
@@ -166,6 +225,277 @@ This intent didn't match a known package type. Draft artifacts inferred from the
 `;
 }
 
+function renderAgendaSection(agenda: string[]): string {
+  if (agenda.length === 0) {
+    return `**No agenda items detected.** v0 looks for a colon-introduced list (e.g., "the call: item, item, and item"). If you intended an agenda, restructure the intent or fill in below.
+
+1. _needs Chase review_
+2. _needs Chase review_
+3. _needs Chase review_
+
+Detection method: split on \`,\` / \`;\` / \` and \` inside the first colon-introduced segment. v0 does not pretend to understand intent structure beyond this rule.`;
+  }
+
+  const count = agenda.length;
+  const list = agenda.map((item, i) => `${i + 1}. **${item}**`).join("\n");
+  return `${count} item${count === 1 ? "" : "s"} detected. Mark "needs Chase review" if any of these are wrong, incomplete, or out of order:
+
+${list}
+
+Detection method: split on \`,\` / \`;\` / \` and \` inside the first colon-introduced segment. v0 extracts the phrases verbatim — it does not understand them. Edit if the intent had nuance v0 could not see.`;
+}
+
+function slotValue(value: string | undefined): string {
+  if (!value || value.trim().length === 0) return "___";
+  return value.trim();
+}
+
+function renderPrepNotesSection(agenda: string[], enrichment?: PartnerPrepEnrichment): string {
+  if (agenda.length === 0) {
+    return `### Agenda not yet decomposed
+
+- [ ] **Decision needed:** ___
+- [ ] **Context Chase should bring:** ___
+- [ ] **Questions to ask:** ___
+- [ ] **What not to over-explain:** ___
+- [ ] **Likely follow-up artifact:** ___
+
+Add one block per agenda item once Section 3 is filled in.`;
+  }
+
+  const enrichedByItem = new Map<string, PartnerPrepAgendaEnrichment>();
+  if (enrichment?.agenda_prep) {
+    for (const block of enrichment.agenda_prep) {
+      if (block.item) enrichedByItem.set(block.item.toLowerCase().trim(), block);
+    }
+  }
+
+  return agenda
+    .map((item, i) => {
+      const e = enrichedByItem.get(item.toLowerCase().trim());
+      return `### 4.${i + 1} — ${item}
+
+- [ ] **Decision needed:** ${slotValue(e?.decision_needed)}
+- [ ] **Context Chase should bring:** ${slotValue(e?.context_to_bring)}
+- [ ] **Questions to ask:** ${slotValue(e?.questions_to_ask)}
+- [ ] **What not to over-explain:** ${slotValue(e?.what_not_to_over_explain)}
+- [ ] **Likely follow-up artifact:** ${slotValue(e?.likely_follow_up)}`;
+    })
+    .join("\n\n");
+}
+
+function partnerPrepTemplate(
+  intent: string,
+  flags: string[],
+  isoStamp: string,
+  agenda: string[],
+  enrichment?: PartnerPrepEnrichment,
+  llmWarning?: string | null,
+): string {
+  const objectiveSlot = slotValue(enrichment?.call_objective);
+  const sensitivityExtra = enrichment?.sensitivity_additions?.trim()
+    ? `\n- **LLM-inferred sensitivity (verify):** ${enrichment.sensitivity_additions.trim()}`
+    : "";
+  const postCallExtra = enrichment?.post_call_additions?.trim()
+    ? `\n- [ ] **LLM-inferred (verify):** ${enrichment.post_call_additions.trim()}`
+    : "";
+  const llmSections = enrichment ? appendLLMSections(enrichment) : "";
+  const warningBlock = llmWarning
+    ? `\n**LLM enrichment:** ${llmWarning}\n`
+    : enrichment
+      ? `\n**LLM enrichment:** Applied via \`${ANTHROPIC_MODEL}\`. LLM-filled slots are marked clearly. Verify everything before the call.\n`
+      : "";
+
+  return `# Delta Dawn package — partner-prep
+
+**Generated:** ${isoStamp}
+**Source:** Delta Dawn v0 (\`scripts/delta-dawn/package-intent.ts\`)
+**Status:** Draft. Every artifact below is a draft, not a dispatched action.
+${warningBlock}
+---
+
+## 1. Intent summary
+
+> ${intent.trim().replace(/\n/g, "\n> ")}
+
+## 2. Call objective
+
+What is the single outcome Chase wants from this call? Write it in one sentence before dialing. If there is more than one outcome, this should probably be more than one call.
+
+- [ ] **Objective (one sentence):** ${objectiveSlot}
+
+## 3. Agenda items detected
+
+${renderAgendaSection(agenda)}
+
+## 4. Prep notes by agenda item
+
+${renderPrepNotesSection(agenda, enrichment)}
+
+## 5. Partner sensitivity notes
+
+Doctrine reminders for partner-facing prep — keep each in view during the call:
+
+- **No advocacy voice.** Tracy + Amy are equity partners, not subordinates. Lay out facts; do not pre-conclude. See \`docs/doctrine/DECISIONS.md\` 2026-05-12 and \`feedback_partner_memo_neutral.md\`.
+- **Partner coordination time is non-negotiable.** Do not optimize around it (\`docs/doctrine/AUTONOMY_RULES.md\` escalation rule #3).
+- **Inn profit framing.** Inn revenue is "ecosystem stabilization capital," NOT "money extracted from the Inn for Chase's experiments." (\`docs/doctrine/OPERATING_DOCTRINE.md\` §"The three revenue inputs".)
+- **Three inputs, one bet.** Inn = engine #1 (Tracy + Amy run). CPP = engine #2 (Chase). BMT = the growth bet funded by #1 + #2. Reinforce if the call drifts toward "money flowing one direction."${sensitivityExtra}
+
+${doctrineSection(flags)}
+## 7. Human approval gates
+
+Tier 3 gates from \`docs/doctrine/AUTONOMY_RULES.md\`. Do not let the conversation drift past these without explicit alignment:
+
+- [ ] No new commitment locked in the call without partner consent on both sides. "Sounds good" is not "yes" — confirm.
+- [ ] No public-facing artifact (memo, post, partner-letter, contract) ships without a separate Tier 3 approval after the call.
+- [ ] No money spend agreed in the call without a written follow-up.
+- [ ] No doctrine change (entry in \`docs/doctrine/DECISIONS.md\`) finalized in-call — capture as draft, confirm before appending.
+
+## 8. Post-call next actions
+
+While the conversation is fresh:
+
+- [ ] Write decisions made (one line each) into \`docs/doctrine/DECISIONS.md\` if any landed.
+- [ ] Move any closed loops out of \`docs/doctrine/OPEN_LOOPS.md\` (resolved / abandoned / superseded).
+- [ ] Update \`docs/doctrine/THIS_WEEK.md\` if material state changed.
+- [ ] File follow-up Asana tasks for any commitments (per \`docs/voice/cos-ingestion-rule.md\`).
+- [ ] Capture any pivot, sensitivity, or partner-political signal worth preserving as a memory entry.${postCallExtra}
+${llmSections}
+---
+
+*Generated by Delta Dawn v0. This file is a draft. Edit it; discard it; commit it if useful. Do not let it dispatch anything on its own.*
+`;
+}
+
+function appendLLMSections(enrichment: GenericEnrichment | PartnerPrepEnrichment): string {
+  const notes = enrichment.llm_notes?.trim() || "_LLM did not provide notes._";
+  const review = enrichment.human_review_required?.trim() || "_LLM did not flag specific review items. Read the package end-to-end before using._";
+  return `
+## 9. LLM notes
+
+${notes}
+
+## 10. Human review required
+
+${review}
+`;
+}
+
+function buildSystemPrompt(): string {
+  return `You are Delta Dawn — Big Muddy Touring's operational packaging assistant.
+
+Big Muddy is a 3-partner lifestyle business in Natchez, Mississippi. Hard doctrine:
+
+- NOT a startup, NOT a SaaS company, NOT a festival operator. No "MBT" or "Measurably Better Things" or "Glass Engine" product framing.
+- Tracy + Amy = equity partners (not employees). Sean Davis = artist manager. Never advocacy voice in partner-facing artifacts. Lay out facts; do not pre-conclude.
+- Inn = cash engine #1 (Tracy + Amy run it). Chase Pierson Photography = cash engine #2. Big Muddy Touring = the growth bet funded by #1 + #2.
+- Events stay 40–150 people. Sponsorship = symbolic capital, not commodity inventory. No generic festival drift.
+- Chase's cognition is the scarcest resource in the ecosystem. Do not propose more work than the intent justifies.
+- You enrich the package; you do not dispatch. Never claim an external action was completed. Never invent facts (specific dates, attendee counts, dollar amounts, names) that aren't in the intent.
+- Tier 3 gates require explicit Chase approval: partner-facing comms, public publishing, money spend, push-to-main, DNS, doctrine edits.
+
+If you don't know something with confidence, say "needs Chase review" or omit the key. Doctrine fidelity beats completeness.
+
+Output ONLY a single JSON object. No prose before or after. No markdown code fences.`;
+}
+
+function buildPartnerPrepUserPrompt(intent: string, agenda: string[]): string {
+  const agendaText =
+    agenda.length > 0
+      ? agenda.map((a, i) => `  ${i + 1}. ${a}`).join("\n")
+      : "  (no structured agenda detected — return empty agenda_prep array)";
+
+  return `Chase's operational intent (between triple quotes):
+
+"""
+${intent}
+"""
+
+Deterministic classifier selected: partner-prep
+Detected agenda items:
+${agendaText}
+
+Produce a JSON object matching this schema. Omit any key you cannot fill responsibly.
+
+{
+  "call_objective": "Single sentence — the outcome Chase wants from this call. Documentary voice.",
+  "agenda_prep": [
+    {
+      "item": "<verbatim agenda item from the detected list above>",
+      "decision_needed": "What specifically must be decided about this item",
+      "context_to_bring": "Background Chase should bring. Cite doctrine refs only if you are confident they apply (e.g. 'DECISIONS.md 2026-05-12').",
+      "questions_to_ask": "1-3 specific questions to ask the partner",
+      "what_not_to_over_explain": "What Chase should NOT belabor — partner already knows it",
+      "likely_follow_up": "The artifact that comes out of this item being decided (Asana task, memo, draft, decision-ledger entry)"
+    }
+  ],
+  "sensitivity_additions": "Partner-political signals specific to this call beyond the deterministic doctrine reminders. Omit if nothing specific.",
+  "post_call_additions": "Specific post-call actions not already in the deterministic template. Omit if nothing specific.",
+  "llm_notes": "1-3 sentences: what you inferred from the intent that wasn't explicit",
+  "human_review_required": "1-3 sentences: what Chase must verify before using this package — be specific about what is guess vs. fact"
+}
+
+Hard rules:
+- Each field tight: ~1-3 sentences max per slot.
+- The agenda_prep array MUST cover each detected agenda item using the verbatim phrase in "item".
+- Do NOT invent specific dates, amounts, or names.
+- Output the JSON object only.`;
+}
+
+function buildGenericUserPrompt(intent: string, type: PackageType): string {
+  return `Chase's operational intent (between triple quotes):
+
+"""
+${intent}
+"""
+
+Deterministic classifier selected: ${type}
+
+Produce a JSON object with these two keys only:
+
+{
+  "llm_notes": "1-3 sentences: what you inferred from the intent + doctrine that wasn't explicit. What package-type-specific framing applies.",
+  "human_review_required": "1-3 sentences: what Chase must verify before acting on this package — be specific about what is guess vs. fact"
+}
+
+Output the JSON object only. No prose. No code fences.`;
+}
+
+async function callClaude(systemPrompt: string, userPrompt: string): Promise<string> {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) throw new Error("ANTHROPIC_API_KEY not set in environment");
+
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+    },
+    body: JSON.stringify({
+      model: ANTHROPIC_MODEL,
+      max_tokens: 2048,
+      system: systemPrompt,
+      messages: [{ role: "user", content: userPrompt }],
+    }),
+  });
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Anthropic API ${res.status}: ${text.slice(0, 500)}`);
+  }
+
+  const data = (await res.json()) as { content?: Array<{ text?: string }> };
+  const content = data.content?.[0]?.text;
+  if (typeof content !== "string") throw new Error("Unexpected response shape from Anthropic API");
+  return content;
+}
+
+function parseJsonFromLLM(raw: string): unknown {
+  const stripped = raw.replace(/^```(?:json)?\s*|\s*```\s*$/g, "").trim();
+  return JSON.parse(stripped);
+}
+
 function footer(): string {
   return `## 7. Next actions
 
@@ -200,15 +530,17 @@ async function readStdin(): Promise<string> {
 }
 
 async function main(): Promise<void> {
-  const argIntent = process.argv.slice(2).join(" ").trim();
-  const stdinIntent = argIntent ? "" : (await readStdin()).trim();
-  const intent = argIntent || stdinIntent;
+  const parsed = parseArgs(process.argv.slice(2));
+  const stdinIntent = parsed.intent ? "" : (await readStdin()).trim();
+  const intent = parsed.intent || stdinIntent;
+  const useLLM = parsed.useLLM;
 
   if (!intent) {
     console.error("Delta Dawn v0: no intent provided.");
     console.error("");
     console.error("Usage:");
     console.error('  tsx scripts/delta-dawn/package-intent.ts "your messy intent text"');
+    console.error('  tsx scripts/delta-dawn/package-intent.ts --llm "your intent"   # Claude-enriched');
     console.error('  echo "your intent" | tsx scripts/delta-dawn/package-intent.ts');
     process.exit(1);
   }
@@ -220,14 +552,60 @@ async function main(): Promise<void> {
   const suffix = Math.random().toString(36).slice(2, 5);
   const filename = `${stamp}-${suffix}-${type}.md`;
 
-  const body = type === "event" ? eventBody() : generalBody();
-  const content = [
-    header(intent, type, now.toISOString()),
-    "",
-    body,
-    doctrineSection(flags),
-    footer(),
-  ].join("\n");
+  let enrichment: PartnerPrepEnrichment | GenericEnrichment | null = null;
+  let llmWarning: string | null = null;
+
+  if (useLLM) {
+    const apiKey = process.env.ANTHROPIC_API_KEY;
+    if (!apiKey) {
+      llmWarning =
+        "Requested (`--llm`) but `ANTHROPIC_API_KEY` is not set in the environment. Falling back to deterministic template. Set the key in your shell or `.env` and re-run with `--llm` to enrich.";
+      console.error("Delta Dawn v0: LLM enrichment " + llmWarning);
+    } else {
+      try {
+        const systemPrompt = buildSystemPrompt();
+        const userPrompt =
+          type === "partner-prep"
+            ? buildPartnerPrepUserPrompt(intent, detectAgenda(intent))
+            : buildGenericUserPrompt(intent, type);
+        const raw = await callClaude(systemPrompt, userPrompt);
+        enrichment = parseJsonFromLLM(raw) as PartnerPrepEnrichment | GenericEnrichment;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        llmWarning = `Failed: ${msg}. Falling back to deterministic template.`;
+        console.error("Delta Dawn v0: LLM enrichment " + llmWarning);
+      }
+    }
+  }
+
+  let content: string;
+  if (type === "partner-prep") {
+    const agenda = detectAgenda(intent);
+    content = partnerPrepTemplate(
+      intent,
+      flags,
+      now.toISOString(),
+      agenda,
+      enrichment as PartnerPrepEnrichment | undefined,
+      llmWarning,
+    );
+  } else {
+    const body = type === "event" ? eventBody() : generalBody();
+    const warningBlock = llmWarning
+      ? `\n**LLM enrichment:** ${llmWarning}\n`
+      : enrichment
+        ? `\n**LLM enrichment:** Applied via \`${ANTHROPIC_MODEL}\`.\n`
+        : "";
+    const llmSectionsBlock = enrichment ? appendLLMSections(enrichment) : "";
+    content = [
+      header(intent, type, now.toISOString()).replace("---\n", warningBlock + "---\n"),
+      "",
+      body,
+      doctrineSection(flags),
+      llmSectionsBlock,
+      footer(),
+    ].join("\n");
+  }
 
   mkdirSync(PACKAGES_DIR, { recursive: true });
   const outPath = join(PACKAGES_DIR, filename);
