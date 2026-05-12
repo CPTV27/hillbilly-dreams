@@ -190,6 +190,27 @@ A defined audience milestone (e.g., 500 podcast subscribers, sponsorship interes
 
 ---
 
+## 2026-05-12 — DSD (`deepsouthdirectory.com`) folded to Big Muddy Magazine
+
+**Decision:**
+
+`deepsouthdirectory.com` is retained as a registered domain and 301-redirected to `bigmuddytouring.com/magazine` (Magazine root). No editorial section, no "Deep South Directory" branded surface, no recurring column commitment. The domain's only function is search-authority anchor feeding the Magazine.
+
+**Reason:**
+
+DSD was a public-facing layer of MBT-as-product, dropped 2026-05-12. The domain has accumulated regional context + search gravity; that value is worth more flowing into the Magazine (Layer 4 — identity engine) than orphaned or 404'd. The "or something" framing rules out editorial commitment — pure DNS pointer, ~0 recurring maintenance. Magazine is the correct modern home for that accumulated energy; it preserves cultural signal without creating an operational surface.
+
+**Would reopen if:**
+
+A recurring corridor-directory editorial column emerges inside the Magazine that would benefit from a more specific 301 target. Retarget to the section URL at that point.
+
+**Reference:**
+
+- `docs/pivot-prd-2026-05-12.md` §7 D4 (prior recommendation: fold into BMT Directory at `/circuit/venues`) — superseded by attaching to Magazine instead.
+- Closes `OPEN_LOOPS.md` strategic loop "Fate of DSD".
+
+---
+
 ## Pending — Infrastructure A / B / C decision
 
 **Status:** Decision deadline 2026-05-15 (Friday).

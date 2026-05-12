@@ -107,7 +107,7 @@ Polish later, after the rough version has proven itself.
 
 This document is the constitution. It says what the rules are. It does NOT say:
 
-- What you should be working on this week (see `CURRENT_STATE.md`)
+- What you should be working on this week (see `THIS_WEEK.md`)
 - What's been decided historically (see `DECISIONS.md`)
 - What's forbidden to optimize for (see `OPTIMIZATION_ANTI_GOALS.md`)
 - How to write in Big Muddy's voice (see `VOICE_SYSTEM.md` — TBD)
