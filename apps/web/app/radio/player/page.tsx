@@ -1,10 +1,10 @@
 'use client';
 
-import { RadioStreamPlayer } from '../RadioStreamPlayer';
+import { Live365Player } from '../Live365Player';
 
 /**
  * Legacy URL: /radio/player — same experience as /radio for bookmarks.
  */
 export default function RadioPlayerAliasPage() {
-  return <RadioStreamPlayer />;
+  return <Live365Player />;
 }

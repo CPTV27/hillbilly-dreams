@@ -3,7 +3,7 @@
 
 import type { Metadata } from 'next';
 import { fetchPhotoIndex } from '@/lib/photo-index';
-import { RadioStreamPlayer } from './RadioStreamPlayer';
+import { Live365Player } from './Live365Player';
 
 export const metadata: Metadata = {
   title: 'Listen Live',
@@ -96,7 +96,7 @@ export default async function RadioListenPage() {
       </section>
 
       <div style={{ padding: '0 clamp(1rem, 4vw, 2rem) 1.5rem', maxWidth: 640, margin: '0 auto' }}>
-        <RadioStreamPlayer />
+        <Live365Player />
       </div>
 
       <section
