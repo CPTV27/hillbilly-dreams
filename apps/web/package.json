@@ -69,7 +69,7 @@
     "maplibre-gl": "^5.22.0",
     "meilisearch": "^0.56.0",
     "next": "14.2.35",
-    "next-auth": "5.0.0-beta.30",
+    "next-auth": "5.0.0-beta.32",
     "next-sanity": "^9.12.3",
     "openai": "^6.32.0",
     "pdf-parse": "^1.1.1",
