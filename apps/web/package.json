@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.78.0",
-    "@auth/core": "^0.34.3",
+    "@auth/core": "^0.41.3",
     "@auth/prisma-adapter": "^2.11.1",
     "@bigmuddy/booking": "workspace:*",
     "@bigmuddy/broadcast": "workspace:*",
